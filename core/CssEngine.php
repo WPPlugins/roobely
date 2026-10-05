@@ -185,10 +185,16 @@ class Roobely_Css_Engine
 
         $selector_prefix = '.roobely-block-' . sanitize_html_class($attrs['uniqueId']);
 
-        // Merge with default attribute values (diagram step: "Merge with default attribute values").
+        // Gutenberg omits attributes whose values equal their declared defaults
+        // from saved block comments. The editor still applies those defaults
+        // before CssGenerator runs, so the server fallback must do the same or
+        // legacy blocks with only a uniqueId render without any block CSS.
         $merged = $attrs;
         foreach ($schema as $key => $def) {
-            if (!array_key_exists($key, $merged) && array_key_exists('default', $def)) {
+            if (
+                !array_key_exists($key, $merged) &&
+                array_key_exists('default', $def)
+            ) {
                 $merged[$key] = $def['default'];
             }
         }
@@ -480,6 +486,10 @@ class Roobely_Css_Engine
      * that a malformed/tampered attribute value can never break out of
      * the declaration it's inserted into.
      *
+     * Qubely stores some typography tokens with a leading dot and no
+     * leading zero (letter-spacing ".04"). The number must keep that dot;
+     * dropping it turns ".04em" into "04em".
+     *
      * @param mixed $value
      * @return string A bare number (optionally decimal/negative), or '0'.
      */
@@ -489,7 +499,7 @@ class Roobely_Css_Engine
             return '0';
         }
 
-        if (preg_match('/-?\d+(\.\d+)?/', (string) $value, $matches)) {
+        if (preg_match('/-?(?:\d+\.\d+|\.\d+|\d+)/', (string) $value, $matches)) {
             return $matches[0];
         }
 
@@ -854,12 +864,30 @@ class Roobely_Css_Engine
      */
     private function css_dimension($v)
     {
-        $unit = isset($v['unit']) ? $v['unit'] : 'px';
-        $top = isset($v['top']) ? $v['top'] : 0;
-        $right = isset($v['right']) ? $v['right'] : 0;
-        $bottom = isset($v['bottom']) ? $v['bottom'] : 0;
-        $left = isset($v['left']) ? $v['left'] : 0;
+        $unit = (isset($v['unit']) && $v['unit'] !== '') ? $v['unit'] : 'px';
+        $top = $this->css_dimension_side(isset($v['top']) ? $v['top'] : 0);
+        $right = $this->css_dimension_side(isset($v['right']) ? $v['right'] : 0);
+        $bottom = $this->css_dimension_side(isset($v['bottom']) ? $v['bottom'] : 0);
+        $left = $this->css_dimension_side(isset($v['left']) ? $v['left'] : 0);
         return $top . $unit . ' ' . $right . $unit . ' ' . $bottom . $unit . ' ' . $left . $unit;
+    }
+
+    /**
+     * Mirror cssDimension()'s `side || 0`.
+     *
+     * A cleared dimension input is stored as "". Concatenating that with the
+     * unit prints "px" and invalidates the shorthand. Numeric 0 stays 0.
+     *
+     * @param mixed $value
+     * @return string
+     */
+    private function css_dimension_side($value)
+    {
+        if ($value === '' || $value === null || $value === false) {
+            return '0';
+        }
+
+        return $this->sanitize_numeric_css_value($value);
     }
 
     /**

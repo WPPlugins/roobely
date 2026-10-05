@@ -15,6 +15,13 @@ class ROOBELY_MAIN
     private $css_engine = null;
 
     /**
+     * Revision of the server CSS generator. Cached `_roobely_css` written
+     * before an editor save is rebuilt when this changes, so a migrated page
+     * picks up generator fixes without a manual Update.
+     */
+    const CSS_ENGINE_VERSION = '2';
+
+    /**
      * @since 1.7.0
      * Returns the metadata-driven CSS engine, loading its class file on first use.
      * Currently covers: button, divider, heading (see core/data/block-styles.json).
@@ -102,6 +109,9 @@ class ROOBELY_MAIN
         // Roobely block migration support (keeps backward compatibility with older Qubely content).
         add_filter('rest_prepare_post', [$this, 'roobely_migrate_qubely_blocks_editor'], 10, 2);
         add_filter('rest_prepare_page', [$this, 'roobely_migrate_qubely_blocks_editor'], 10, 2);
+
+        // Keep wide/full alignment controls available in the editor toolbar.
+        add_filter('block_editor_settings_all', [$this, 'roobely_enable_align_wide_editor'], 20);
 
         // Enable migration for public CPTs too.
         add_action('init', function () {
@@ -366,6 +376,34 @@ class ROOBELY_MAIN
                 continue;
             }
 
+            if ($block['blockName'] === 'roobely/row' || $block['blockName'] === 'roobely/wrapper') {
+                $attrs = isset($block['attrs']) && is_array($block['attrs']) ? $block['attrs'] : [];
+                $html  = '';
+                if (!empty($block['innerHTML']) && is_string($block['innerHTML'])) {
+                    $html = $block['innerHTML'];
+                } elseif (!empty($block['innerContent']) && is_array($block['innerContent'])) {
+                    $html = implode('', array_filter($block['innerContent'], 'is_string'));
+                }
+
+                if (empty($attrs['align']) && $html !== '') {
+                    if (preg_match('/\balign(full|wide|center)\b/', $html, $matches)) {
+                        $attrs['align'] = $matches[1];
+                    }
+                }
+
+                if ($block['blockName'] === 'roobely/row' && empty($attrs['innerContainer']) && $html !== '') {
+                    if (preg_match('/class=["\'][^"\']*roobely-row-overlay[^"\']*["\'][\s\S]*?<div\s+class=["\']([^"\']+)["\']/', $html, $wrapper_match)) {
+                        if (preg_match('/\broobely-container-fluid\b/', $wrapper_match[1])) {
+                            $attrs['innerContainer'] = 'fluid';
+                        } elseif (preg_match('/\broobely-container\b/', $wrapper_match[1])) {
+                            $attrs['innerContainer'] = 'boxed';
+                        }
+                    }
+                }
+
+                $block['attrs'] = $attrs;
+            }
+
             if ($block['blockName'] === 'roobely/button') {
                 $attrs = isset($block['attrs']) && is_array($block['attrs']) ? $block['attrs'] : [];
 
@@ -421,6 +459,20 @@ class ROOBELY_MAIN
         }
 
         return $response;
+    }
+
+    /**
+     * Keep wide/full alignment options in the block toolbar.
+     *
+     * @param array $settings Editor settings.
+     * @return array
+     */
+    public function roobely_enable_align_wide_editor($settings)
+    {
+        if (is_array($settings)) {
+            $settings['alignWide'] = true;
+        }
+        return $settings;
     }
 
   /**
@@ -533,6 +585,31 @@ public function active_theme_preset()
     }
 
     /**
+     * Resolve the Gutenberg editor bundle.
+     *
+     * Webpack watch writes assets/js/roobely.dev.js (gitignored). A source
+     * checkout or XAMPP junction will not have that file unless `npm start`
+     * has been run in assets/reactjs, so fall back to the committed bundles
+     * or block registration never loads.
+     *
+     * @return string Filename under assets/js/
+     */
+    private function get_editor_script_filename()
+    {
+        $js_dir = ROOBELY_DIR_PATH . 'assets/js/';
+
+        if (file_exists($js_dir . 'roobely.min.js')) {
+            return 'roobely.min.js';
+        }
+
+        if (defined('SCRIPT_DEBUG') && SCRIPT_DEBUG && file_exists($js_dir . 'roobely.min.js')) {
+            return 'roobely.min.js';
+        }
+
+        return 'roobely.min.js';
+    }
+
+    /**
      * Load Editor Styles and Scripts
      *
      * @since 1.0.0
@@ -542,11 +619,12 @@ public function active_theme_preset()
         global $pagenow;
 
         if ('widgets.php' !== $pagenow) {
-            $script_path = ROOBELY_DIR_PATH . 'assets/js/roobely.min.js';
+            $script_file = $this->get_editor_script_filename();
+            $script_path = ROOBELY_DIR_PATH . 'assets/js/' . $script_file;
             $script_ver  = file_exists($script_path) ? (string) filemtime($script_path) : ROOBELY_VERSION;
             wp_enqueue_script(
                 'roobely-blocks-js',
-                ROOBELY_DIR_URL . 'assets/js/roobely.min.js',
+                ROOBELY_DIR_URL . 'assets/js/' . $script_file,
                 ['jquery', 'wp-blocks', 'wp-i18n', 'wp-element', 'wp-editor'],
                 $script_ver,
                 true
@@ -912,6 +990,7 @@ public function active_theme_preset()
         #START_REPLACE
 			wp_enqueue_style('roobely-bundle', ROOBELY_DIR_URL . 'assets/css/roobely.bundle.min.css', false, ROOBELY_VERSION);
 			#END_REPLACE
+        $this->roobely_enqueue_align_wide_css();
 
         // Updated to latest stable Font Awesome Free (7.2.0)
         wp_enqueue_style('roobely-font-awesome', ROOBELY_DIR_URL . 'assets/fontawesome/css/all.min.css', false, '7.2.0');
@@ -1062,6 +1141,8 @@ public function active_theme_preset()
     {
         $post_id = get_the_ID();
         if ($post_id && (get_post_meta($post_id, '_roobely_css', true) != '' || $this->post_has_roobely_blocks($post_id))) {
+            $style_path    = ROOBELY_DIR_PATH . 'assets/css/style.min.css';
+            $style_version = file_exists($style_path) ? filemtime($style_path) : ROOBELY_VERSION;
 
             /*
              * @warning: Don't Remove `START_REPLACE` and `END_REPLACE` comments. These comments are required for gulp build
@@ -1070,10 +1151,72 @@ public function active_theme_preset()
             #START_REPLACE
 			wp_enqueue_style('roobely-bundle', ROOBELY_DIR_URL . 'assets/css/roobely.bundle.min.css', false, ROOBELY_VERSION);
 			#END_REPLACE
+            $this->roobely_enqueue_align_wide_css();
 
             $this->roobely_load_fontawesome();
             $this->roobely_load_googlefonts();
         }
+    }
+
+    /**
+     * Wide / full-width alignment CSS for classic themes.
+     *
+     * Gutenberg adds `alignwide` / `alignfull` when those toolbar options are
+     * selected, but many themes never ship the matching layout rules. The
+     * compiled stylesheet already contains them. This fallback only prints
+     * the rules when that stylesheet was not enqueued.
+     */
+    private function roobely_enqueue_align_wide_css()
+    {
+        static $done = false;
+        if ($done) {
+            return;
+        }
+        $done = true;
+
+        // These rules are already compiled into style.min.css and
+        // roobely.bundle.min.css. Attaching them again prints a second
+        // .alignfull / .alignwide block on the frontend.
+        foreach (array('roobely-bundle', 'roobely-style-min') as $handle) {
+            if (wp_style_is($handle, 'enqueued') || wp_style_is($handle, 'registered')) {
+                return;
+            }
+        }
+
+        $css  = '.entry-content .alignwide{margin-left:-80px;margin-right:-80px;}';
+        $css .= '.entry-content .alignfull{margin-left:calc(-100vw / 2 + 100% / 2);margin-right:calc(-100vw / 2 + 100% / 2);max-width:100vw;}';
+
+        wp_register_style('roobely-align-wide', false, [], ROOBELY_VERSION);
+        wp_enqueue_style('roobely-align-wide');
+        wp_add_inline_style('roobely-align-wide', $css);
+    }
+
+    /**
+     * Stylesheet handle that should receive generated block CSS.
+     *
+     * Production enqueues roobely-bundle (which already contains style.min.css).
+     * Re-enqueueing style.min.css on top of that bundle duplicates every rule
+     * in the bundle, including .alignfull.
+     *
+     * @return string
+     */
+    private function roobely_block_css_style_handle()
+    {
+        if (wp_style_is('roobely-bundle', 'enqueued') || wp_style_is('roobely-bundle', 'registered')) {
+            if (!wp_style_is('roobely-bundle', 'enqueued')) {
+                wp_enqueue_style('roobely-bundle');
+            }
+            return 'roobely-bundle';
+        }
+
+        if (!wp_style_is('roobely-style-min', 'registered')) {
+            wp_register_style('roobely-style-min', ROOBELY_DIR_URL . 'assets/css/style.min.css', [], ROOBELY_VERSION);
+        }
+        if (!wp_style_is('roobely-style-min', 'enqueued')) {
+            wp_enqueue_style('roobely-style-min');
+        }
+
+        return 'roobely-style-min';
     }
 
     /**
@@ -1386,6 +1529,18 @@ public function active_theme_preset()
         foreach (array_unique($post_types) as $post_type) {
             register_post_meta(
                 $post_type,
+                '_roobely_css_from_editor',
+                [
+                    'single'            => true,
+                    'type'              => 'string',
+                    'show_in_rest'      => false,
+                    'auth_callback'     => [$this, 'auth_callback_edit_post_meta'],
+                    'sanitize_callback' => [$this, 'sanitize_stored_block_css'],
+                ]
+            );
+
+            register_post_meta(
+                $post_type,
                 '_roobely_css',
                 [
                     'single'            => true,
@@ -1433,6 +1588,33 @@ public function active_theme_preset()
      */
     public function register_api_hook()
     {
+        register_rest_route(
+            'roobely/v1',
+            '/generate_block_assets/',
+            [
+                [
+                    'methods'             => 'POST',
+                    'callback'            => [$this, 'save_editor_generated_css'],
+                    'permission_callback' => [$this, 'permission_edit_post'],
+                    'args'                => [
+                        'post_id' => [
+                            'required'          => true,
+                            'type'              => 'integer',
+                            'validate_callback' => [$this, 'validate_numeric'],
+                        ],
+                        'isPreviewing' => [
+                            'required' => false,
+                            'type'     => 'boolean',
+                        ],
+                        'editor_generated_styles' => [
+                            'required' => true,
+                            'type'     => 'string',
+                        ],
+                    ],
+                ],
+            ]
+        );
+
         // For update global options - requires manage_options capability
         register_rest_route(
             'roobely/v1',
@@ -1524,6 +1706,32 @@ public function active_theme_preset()
                 ],
             ]
         );
+    }
+
+    /**
+     * Store the complete CSS generated by the editor. The payload is always
+     * passed through the same scoped CSS sanitizer used for post meta before
+     * it can be served on the frontend.
+     */
+    public function save_editor_generated_css($request)
+    {
+        $post_id = absint($request->get_param('post_id'));
+        if (!$post_id || !current_user_can('edit_post', $post_id)) {
+            return new WP_Error('roobely_forbidden', __('You cannot edit this post.', 'roobely'), ['status' => 403]);
+        }
+
+        $css = $this->sanitize_stored_block_css($request->get_param('editor_generated_styles'));
+        if ($css === '') {
+            return new WP_Error('roobely_invalid_css', __('Generated CSS is empty or invalid.', 'roobely'), ['status' => 400]);
+        }
+
+        if (!$request->get_param('isPreviewing')) {
+            update_post_meta($post_id, '_roobely_css_from_editor', $css);
+            update_post_meta($post_id, '_roobely_css', $css);
+            $this->sync_filesystem_css_file($post_id, $css);
+        }
+
+        return rest_ensure_response(['success' => true]);
     }
 
     public function add_roobely_options($request)
@@ -2174,7 +2382,12 @@ public function active_theme_preset()
      */
     private function is_roobely_single()
     {
-        $post_id = get_the_ID();
+        // The main post is not guaranteed to be assigned to the loop when
+        // wp_enqueue_scripts runs, so prefer the queried object at that point.
+        $post_id = get_queried_object_id();
+        if (!$post_id) {
+            $post_id = get_the_ID();
+        }
 
         if (!$post_id) {
             return false;
@@ -2212,9 +2425,12 @@ public function active_theme_preset()
         $option_data = get_option('roobely_options');
         $css_save_as = isset($option_data['css_save_as']) ? $option_data['css_save_as'] : 'wp_head';
         if ($css_save_as == 'filesystem') {
-            add_action('wp_enqueue_scripts', [$this, 'enqueue_block_css_file']);
+            add_action('wp_enqueue_scripts', [$this, 'enqueue_block_css_file'], 20);
         } else {
-            add_action('wp_head', [$this, 'add_block_inline_css'], 100);
+            // Register the inline CSS before wp_head prints the stylesheet queue.
+            // The old wp_head priority-100 hook ran too late, causing WordPress
+            // to print block CSS in the footer where theme styles could override it.
+            add_action('wp_enqueue_scripts', [$this, 'enqueue_block_inline_css'], 20);
         }
     }
 
@@ -2289,12 +2505,22 @@ public function active_theme_preset()
                 }
             }
         } else {
+            $editor_css = get_post_meta($post_id, '_roobely_css_from_editor', true);
+            $version    = get_post_meta($post_id, '_roobely_css_engine', true);
+            if (empty($editor_css) && $version !== self::CSS_ENGINE_VERSION) {
+                $stored_post = get_post($post_id);
+                if ($stored_post && !empty($stored_post->post_content)) {
+                    $this->generate_and_store_block_css($post_id, $stored_post->post_content);
+                }
+            }
+
             $has_css_file = file_exists($css_path) && filesize($css_path) > 0;
             if ($has_css_file) {
                 $css_dir_url = trailingslashit($upload_dir['baseurl']);
                 $css_url     = $css_dir_url . "roobely/roobely-css-{$post_id}.css";
                 if (!$this->is_editor_screen()) {
-                    wp_enqueue_style("roobely-post-{$post_id}", $css_url, false, ROOBELY_VERSION);
+                    $css_version = file_exists($css_path) ? filemtime($css_path) : ROOBELY_VERSION;
+                    wp_enqueue_style("roobely-post-{$post_id}", $css_url, false, $css_version);
                 }
                 $this->add_reusable_css();
             } else {
@@ -2307,6 +2533,27 @@ public function active_theme_preset()
             }
             $this->print_interaction_json_to_header();
         }
+    }
+
+    /**
+     * Attach a page's generated block CSS to Roobely's base stylesheet while
+     * WordPress is still building the head stylesheet queue.
+     */
+    public function enqueue_block_inline_css()
+    {
+        $post_id = $this->is_roobely_single();
+        if (!$post_id) {
+            return;
+        }
+
+        $css = $this->sanitize_css($this->get_post_block_css($post_id));
+        if (empty($css)) {
+            return;
+        }
+
+        $handle = $this->roobely_block_css_style_handle();
+        $this->roobely_enqueue_align_wide_css();
+        wp_add_inline_style($handle, $css);
     }
 
     /**
@@ -2351,6 +2598,7 @@ public function active_theme_preset()
         #START_REPLACE
 			wp_enqueue_style('roobely-bundle', ROOBELY_DIR_URL . 'assets/css/roobely.bundle.min.css', false, ROOBELY_VERSION);
 			#END_REPLACE
+        $this->roobely_enqueue_align_wide_css();
 
         $this->roobely_load_fontawesome();
 
@@ -2414,18 +2662,11 @@ public function active_theme_preset()
      */
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nonce verification is explicitly not required for read-only editor screen state detection.
 
-        public function add_block_inline_css()
+    public function add_block_inline_css()
     {
         $post_id = $this->is_roobely_single();
         if (!$post_id) return;
 
-        $generated_css = get_post_meta($post_id, '_roobely_css', true);
-        if (!empty($generated_css)) {
-            $this->add_inline_block_css($generated_css);
-            return;
-        }
-
-        // Fallback
         $saved_css = $this->get_post_block_css($post_id);
         if ($saved_css) {
             $this->add_inline_block_css($saved_css);
@@ -2435,9 +2676,8 @@ public function active_theme_preset()
     /**
      * Return saved generated CSS, regenerating from saved block content if needed.
      *
-     * Used only as a fallback (e.g. for posts saved before the _roobely_css
-     * meta existed). Normal regeneration on every save happens via the
-     * save_post hook -> regenerate_roobely_block_css().
+     * Used only as a fallback for posts that have not yet received CSS from
+     * the editor generator.
      */
     private function get_post_block_css($post_id)
     {
@@ -2446,13 +2686,22 @@ public function active_theme_preset()
             return '';
         }
 
-        $saved_css = get_post_meta($post_id, '_roobely_css', true);
-        if (!empty($saved_css)) {
-            return $saved_css;
+        // Editor CSS is the authoritative copy. It already matches a manual
+        // Update, so a generator revision must not overwrite it.
+        $editor_css = get_post_meta($post_id, '_roobely_css_from_editor', true);
+        if (!empty($editor_css)) {
+            return $editor_css;
+        }
+
+        $generated_css = get_post_meta($post_id, '_roobely_css', true);
+        $version       = get_post_meta($post_id, '_roobely_css_engine', true);
+        if ($version === self::CSS_ENGINE_VERSION) {
+            return is_string($generated_css) ? $generated_css : '';
         }
 
         $content = get_post_field('post_content', $post_id);
         if (empty($content)) {
+            update_post_meta($post_id, '_roobely_css_engine', self::CSS_ENGINE_VERSION);
             return '';
         }
 
@@ -2477,6 +2726,8 @@ public function active_theme_preset()
             // No Roobely blocks (or all styling removed) - don't leave stale CSS behind.
             delete_post_meta($post_id, '_roobely_css');
         }
+
+        update_post_meta($post_id, '_roobely_css_engine', self::CSS_ENGINE_VERSION);
 
         $this->sync_filesystem_css_file($post_id, $generated_css);
 
@@ -2529,9 +2780,7 @@ public function active_theme_preset()
     }
 
     /**
-     * Regenerate _roobely_css on every real save, so edits to a page's block
-     * styles are reflected on the frontend rather than only being generated
-     * once on the first save.
+     * Generate fallback CSS on save only when editor-generated CSS is absent.
      *
      * Fires on save_post, which covers both classic editor saves and
      * Gutenberg's REST-API-based saves (WordPress fires save_post for both).
@@ -2566,6 +2815,13 @@ public function active_theme_preset()
         // are relevant here - matches the post types register_roobely_css_meta() covers.
         $post_type_obj = get_post_type_object($post->post_type);
         if (!$post_type_obj || empty($post_type_obj->public)) {
+            return;
+        }
+
+        $editor_css = get_post_meta($post_id, '_roobely_css_from_editor', true);
+        if (!empty($editor_css)) {
+            $this->sync_filesystem_css_file($post_id, $editor_css);
+            $this->generate_and_store_interaction_json($post_id, $post->post_content);
             return;
         }
 

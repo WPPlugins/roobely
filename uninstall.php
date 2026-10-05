@@ -51,6 +51,7 @@ function roobely_uninstall_delete_postmeta()
 
     $meta_keys = [
         '_roobely_css',
+        '_roobely_css_engine',
         '_roobely_interaction_json',
     ];
 

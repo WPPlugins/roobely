@@ -3,7 +3,7 @@
  * Plugin Name: Roobely – Advanced Blocks
  * Plugin URI: https://roobely.com/pricing/
  * Description: Roobely is a modern WordPress block plugin designed for performance, flexibility, and a clean editing experience. A lightweight collection of advanced blocks for the Block Editor.
- * Version: 1.0.7
+ * Version: 1.0.8
  * Requires at least: 6.1
  * Tested up to: 7.1
  * Requires PHP: 7.4
@@ -34,7 +34,7 @@ add_action('after_setup_theme', function () {
  // load_plugin_textdomain() removed to avoid warning
 
 // Define Constants
-define('ROOBELY_VERSION', '1.0.7');
+define('ROOBELY_VERSION', '1.0.8');
 define('ROOBELY_LICENSE', 'free');
 define('ROOBELY_DIR_URL', plugin_dir_url(__FILE__));
 define('ROOBELY_DIR_PATH', plugin_dir_path(__FILE__));

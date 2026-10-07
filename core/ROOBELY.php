@@ -386,7 +386,12 @@ class ROOBELY_MAIN
                 }
 
                 if (empty($attrs['align']) && $html !== '') {
-                    if (preg_match('/\balign(full|wide|center)\b/', $html, $matches)) {
+                    // Only read the outer wrapper's class attribute (first tag), where core
+                    // align support writes align*, so nothing else in the markup can set it.
+                    if (
+                        preg_match( '/^\s*<[a-z][^>]*?\sclass=["\']([^"\']*)["\']/i', $html, $outer_class )
+                        && preg_match( '/(?:^|\s)align(full|wide|center)(?:\s|$)/', $outer_class[1], $matches )
+                    ) {
                         $attrs['align'] = $matches[1];
                     }
                 }

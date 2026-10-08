@@ -442,14 +442,76 @@ class ROOBELY_MAIN
         return $blocks;
     }
 
+    /**
+     * Qubely -> Roobely conversion for the editor that never touches links or
+     * filenames (1.0.9). Only block comment names (wp:qubely/ -> wp:roobely/)
+     * and qubely- / wp-block-qubely- tokens inside block comment attributes,
+     * class/id attributes and <style> tags are converted. src, href, srcset,
+     * poster, data-*, url(...), anything with a scheme or /wp-content/,
+     * filenames and visible text are kept as saved.
+     *
+     * @param string $html
+     * @return string
+     */
+    public function roobely_convert_qubely_markup($html)
+    {
+        if (!is_string($html) || false === strpos($html, 'qubely')) {
+            return $html;
+        }
+        $self = $this;
+        $updated = preg_replace_callback(
+            '~(<!--\s*/?wp:[\s\S]*?-->)|(\b(?:class|id)\s*=\s*)("[^"]*"|\'[^\']*\')|(<style\b[^>]*>)([\s\S]*?)(</style>)~i',
+            function ($m) use ($self) {
+                if ('' !== $m[1]) {
+                    $comment = preg_replace('~^(<!--\s*/?wp:)qubely/~', '$1roobely/', $m[1]);
+                    return $self->roobely_convert_qubely_tokens(is_string($comment) ? $comment : $m[1]);
+                }
+                if ('' !== $m[2]) {
+                    return $m[2] . $self->roobely_convert_qubely_tokens($m[3]);
+                }
+                return $m[4] . $self->roobely_convert_qubely_tokens($m[5]) . $m[6];
+            },
+            $html
+        );
+        return is_string($updated) ? $updated : $html;
+    }
+
+    /**
+     * qubely- -> roobely- outside protected link/filename spans.
+     *
+     * @param string $text
+     * @return string
+     */
+    public function roobely_convert_qubely_tokens($text)
+    {
+        if (!is_string($text) || false === strpos($text, 'qubely')) {
+            return $text;
+        }
+        $protected = '(?:\b(?:src|href|srcset|poster|action|data-[A-Za-z0-9_-]+)\s*=\s*(?:"[^"]*"|\'[^\']*\'))'
+            . '|(?:url\(\s*[^)]*\))'
+            . '|(?:[A-Za-z][A-Za-z0-9+.-]*:(?:\\\\?/){2}[^\s"\'<>()]*)'
+            . '|(?:(?:\\\\?/)wp-content(?:\\\\?/)[^\s"\'<>()]*)'
+            . '|(?:[A-Za-z0-9_%.-]*\.(?:png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|mp4|m4v|webm|ogv|ogg|mov|mp3|wav|m4a|pdf|zip|json|woff2?|ttf|eot|otf|css|js|txt|docx?|xlsx?)\b)';
+        $updated = preg_replace_callback(
+            '~(' . $protected . ')|wp-block-qubely-|(?<![A-Za-z0-9_-])qubely-~',
+            function ($m) {
+                if (isset($m[1]) && '' !== $m[1]) {
+                    return $m[0];
+                }
+                return str_replace('qubely', 'roobely', $m[0]);
+            },
+            $text
+        );
+        return is_string($updated) ? $updated : $text;
+    }
+
     public function roobely_migrate_qubely_blocks_editor($response, $post)
     {
         if (isset($response->data['content']['raw'])) {
             $content = $response->data['content']['raw'];
 
-            // Namespace + class rename
-            $content = str_replace('wp:qubely/', 'wp:roobely/', $content);
-            $content = str_replace('qubely-', 'roobely-', $content);
+            // Namespace + class rename (1.0.9: links, filenames and text are kept)
+            $content = $this->roobely_convert_qubely_markup($content);
 
             // Fix attribute key mismatches so block recovery keeps data (e.g. button URLs).
             if (function_exists('parse_blocks') && function_exists('serialize_blocks')) {

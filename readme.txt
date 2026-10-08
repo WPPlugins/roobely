@@ -1,21 +1,23 @@
 === Roobely – Advanced Blocks ===
 Contributors: tiger12, gteigland
 Donate link: https://roobely.com
-Tags: blocks, page-builder, gutenberg, responsive, custom-blocks
+Tags: blocks, page-builder, block-editor, responsive, custom-blocks
 Requires at least: 6.1
 Tested up to: 7.1
-Stable tag: 1.0.8
+Stable tag: 1.0.9
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Fast and lightweight advanced blocks plugin for the WordPress block editor.
+Actively maintained fork of Qubely. 29 advanced blocks for the block editor; Roobely Pro converts existing Qubely blocks automatically.
 
 == Description ==
 
 Roobely is a modern WordPress block plugin designed for performance, flexibility, and a clean editing experience.
 
-It provides a collection of advanced blocks and design tools that help you build responsive websites directly inside the WordPress block editor.
+Roobely adds 29 advanced blocks to the WordPress block editor, plus a flexible row-column layout builder, global colors and typography, and responsive controls with per-device visibility.
+
+Roobely is an actively maintained fork of the Qubely blocks plugin. It gets regular updates and fixes so your blocks keep working with new WordPress releases.
 
 Roobely focuses on:
 
@@ -39,21 +41,27 @@ Roobely focuses on:
 
 == Included Blocks ==
 
-* Row & Column
+Roobely includes these 29 blocks:
+
+* Row
 * Heading
 * Advanced Text
+* Animated Headline
 * Button
 * Button Group
 * Icon
 * Icon List
+* Advanced List
 * Image
+* Image Comparison
 * Divider
 * Info Box
-* Pricing Table
-* Team Member
+* Pricing
+* Team
 * Testimonial
 * Counter
 * Progress Bar
+* Pie Progress
 * Tabs
 * Accordion
 * Social Icons
@@ -61,14 +69,17 @@ Roobely focuses on:
 * Google Map
 * Post Grid
 * Timeline
+* Table of Contents
 * Contact Form
 * Block Wrapper
 
 == Pro Features ==
 
-Roobely Pro will include:
+Coming from Qubely? Roobely Pro automatically converts your Qubely and Qubely Pro blocks to Roobely blocks, so you can switch without rebuilding your pages.
 
-* Auto conversion from Qubely pro blocks to Roobely pro blocks
+Roobely Pro includes:
+
+* Automatic conversion of Qubely and Qubely Pro blocks to Roobely blocks
 * WooCommerce blocks
 * Forms builder
 * Carousel blocks
@@ -76,6 +87,30 @@ Roobely Pro will include:
 * Extended customization options
 
 More information: https://roobely.com
+
+== Coming from Qubely? ==
+
+If your site was built with Qubely, you do not have to rebuild it.
+
+Roobely Pro automatically converts your Qubely and Qubely Pro blocks to Roobely blocks and keeps their content and styling, so you can switch without rebuilding your pages. Automatic conversion is a Roobely Pro feature.
+
+Follow the step-by-step guide: https://roobely.com/tutorial/
+
+= Free blocks =
+
+Accordion, Advanced List, Advanced Text, Animated Headline, Button, Button Group, Contact Form, Counter, Divider, Google Map, Heading, Icon, Icon List, Image, Image Comparison, Info Box, Pie Progress, Post Grid, Pricing, Progress Bar, Row, Social Icons, Table of Contents, Tabs, Team, Testimonial, Timeline, Video Popup, Wrapper.
+Block documentation: https://roobely.com/documentation/
+
+= Roobely Pro (optional, sold separately) =
+
+Roobely Pro adds 15 Pro blocks (including Countdown, Form Builder, Gallery, Modal and Table Builder) and automatic Qubely-to-Roobely block conversion. Pricing: https://roobely.com/roobely-pricing/
+
+
+== Installation ==
+
+1. In WordPress, go to Plugins → Add New, search for "Roobely", then Install and Activate. Or upload the plugin folder to /wp-content/plugins/roobely and activate it.
+2. Open any page in the block editor and add Roobely blocks from the inserter.
+3. Switching from Qubely? Follow https://roobely.com/tutorial/. The automatic conversion requires Roobely Pro.
 
 == External Services ==
 
@@ -110,8 +145,8 @@ This plugin connects to several external services to provide additional function
 - **Data Sent**: License key, site URL, product ID
 - **When**: During license activation and periodic validation checks
 - **Service Provider**: Roobely (tiger12)
-- **Privacy Policy**: https://roobely.com/privacy-policy
-- **Terms of Service**: https://roobely.com/terms
+- **Privacy Policy**: https://roobely.com/privacy-policy/
+- **Terms of Service**: https://roobely.com/terms-of-service/
 
 ### 5. YouTube
 This plugin connects to YouTube's embedding service to display video content in the Video Popup block.
@@ -203,12 +238,6 @@ License: MIT
 Source: https://jquery.com/
 Status: Actively maintained
 
-== Installation ==
-
-Upload the plugin folder to /wp-content/plugins/roobely
-Activate the plugin through the 'Plugins' menu in WordPress
-Start using Roobely blocks in the Block Editor
-
 == Frequently Asked Questions ==
 = Is Roobely free? =
 Yes. The core plugin is free.
@@ -218,7 +247,17 @@ Roobely works with most modern block editor compatible themes.
 Yes. Google Fonts are disabled by default.
 = How do I enable Google Fonts? =
 Go to Roobely → Settings → Advanced and set "Load Google Fonts" to Yes.
+= Where do I get help? =
+Use the WordPress.org support forum for the free plugin, or https://roobely.com/contact/ for Pro and licensing questions.
+
+= Coming from Qubely? =
+Roobely Pro automatically converts your Qubely and Qubely Pro blocks to Roobely blocks and keeps their content and styling, so you can switch without rebuilding your pages. Automatic conversion is a Roobely Pro feature. Follow the step-by-step guide: https://roobely.com/tutorial/
+
 == Changelog ==
+= 1.0.9 =
+
+Fix: Qubely migration in the editor no longer rewrites links or filenames.
+
 = 1.0.8 =
 
 Bugfix: Row block: setting Alignment to None on a nested Row (a Row inside a Column of a Full-width or Wide Row) now sticks. Previously the editor copied the parent Row's alignment onto the nested Row every time the editor loaded, so the next save wrote `alignfull` again.

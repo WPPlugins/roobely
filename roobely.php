@@ -3,7 +3,7 @@
  * Plugin Name: Roobely – Advanced Blocks
  * Plugin URI: https://roobely.com/pricing/
  * Description: Roobely is a modern WordPress block plugin designed for performance, flexibility, and a clean editing experience. A lightweight collection of advanced blocks for the Block Editor.
- * Version: 1.0.9
+ * Version: 1.0.10
  * Requires at least: 6.1
  * Tested up to: 7.1
  * Requires PHP: 7.4
@@ -34,7 +34,7 @@ add_action('after_setup_theme', function () {
  // load_plugin_textdomain() removed to avoid warning
 
 // Define Constants
-define('ROOBELY_VERSION', '1.0.9');
+define('ROOBELY_VERSION', '1.0.10');
 define('ROOBELY_LICENSE', 'free');
 define('ROOBELY_DIR_URL', plugin_dir_url(__FILE__));
 define('ROOBELY_DIR_PATH', plugin_dir_path(__FILE__));
@@ -354,7 +354,22 @@ add_action('enqueue_block_editor_assets', 'roobely_enqueue_custom_script');
     }
 add_action('wp_enqueue_scripts', 'roobely_enqueue_html_decoder');
 
+/**
+ * Whether Roobely Pro is active. Pro converts Qubely blocks to Roobely blocks;
+ * Roobely (free) does not.
+ *
+ * @return bool
+ */
+function roobely_is_pro_active() {
+    return defined('ROOBELY_PRO_VERSION');
+}
+
 add_action( 'enqueue_block_editor_assets', function () {
+
+    // Block recovery helper for Roobely Pro's Qubely conversion. Not needed without Pro.
+    if ( ! roobely_is_pro_active() ) {
+        return;
+    }
 
     $validation_script = ROOBELY_DIR_PATH . 'assets/js/disable-block-validation.min.js';
     $validation_version = file_exists($validation_script) ? filemtime($validation_script) : ROOBELY_VERSION;
@@ -368,3 +383,32 @@ add_action( 'enqueue_block_editor_assets', function () {
     );
 
 } );
+
+/**
+ * Post editor notice when the post contains Qubely blocks and Roobely Pro is not active.
+ */
+function roobely_enqueue_qubely_notice() {
+    if ( roobely_is_pro_active() ) {
+        return;
+    }
+
+    $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+    if ( ! $screen || 'post' !== $screen->base ) {
+        return;
+    }
+
+    wp_enqueue_script(
+        'roobely-qubely-notice',
+        ROOBELY_DIR_URL . 'assets/js/qubely-notice.min.js',
+        [ 'wp-data', 'wp-dom-ready' ],
+        ROOBELY_VERSION,
+        true
+    );
+
+    wp_localize_script( 'roobely-qubely-notice', 'roobelyQubelyNotice', [
+        'message' => esc_html__( 'This page contains Qubely blocks. Roobely Pro converts them to Roobely blocks automatically.', 'roobely' ),
+        'label'   => esc_html__( 'See Roobely Pro', 'roobely' ),
+        'url'     => esc_url( 'https://roobely.com/roobely-pricing/' ),
+    ] );
+}
+add_action( 'enqueue_block_editor_assets', 'roobely_enqueue_qubely_notice' );

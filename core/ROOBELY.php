@@ -19,7 +19,7 @@ class ROOBELY_MAIN
      * before an editor save is rebuilt when this changes, so a migrated page
      * picks up generator fixes without a manual Update.
      */
-    const CSS_ENGINE_VERSION = '2';
+    const CSS_ENGINE_VERSION = '3';
 
     /**
      * @since 1.7.0

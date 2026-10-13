@@ -36,8 +36,12 @@ if (!defined('ABSPATH')) {
  *
  * @since 1.7.0
  */
+require_once __DIR__ . '/CssEnginePositional.php';
+
 class Roobely_Css_Engine
 {
+    use Roobely_Css_Positional_Sides;
+
     /** @var array|null Parsed core/data/block-styles.json, cached per-request. */
     private $manifest = null;
 
@@ -560,12 +564,9 @@ class Roobely_Css_Engine
                 continue;
             }
             list($css_prop, $shorthand) = $parts;
-            $sides = preg_split('/\s+/', trim($shorthand));
+            $sides = $this->split_positional_sides($shorthand);
             $unit = isset($val['unit']) ? $val['unit'] : 'px';
-            $top    = isset($sides[0]) && $sides[0] !== '' ? $this->sanitize_numeric_css_value($sides[0]) : '0';
-            $right  = isset($sides[1]) && $sides[1] !== '' ? $this->sanitize_numeric_css_value($sides[1]) : '0';
-            $bottom = isset($sides[2]) && $sides[2] !== '' ? $this->sanitize_numeric_css_value($sides[2]) : '0';
-            $left   = isset($sides[3]) && $sides[3] !== '' ? $this->sanitize_numeric_css_value(rtrim($sides[3], ';')) : '0';
+            list($top, $right, $bottom, $left) = $sides;
             $data[$device] = "{$css_prop}:{$top}{$unit} {$right}{$unit} {$bottom}{$unit} {$left}{$unit};";
         }
         return $data;
@@ -608,11 +609,8 @@ class Roobely_Css_Engine
             $global_val = isset($v['global']) ? $v['global'] : '0';
             $not_responsive[] = $warp . '{' . $css_prop . ':' . $global_val . $unit . ';}';
         } else {
-            $sides = !empty($v['custom']) ? preg_split('/\s+/', trim($v['custom'])) : ['0', '0', '0', '0'];
-            $top    = isset($sides[0]) && $sides[0] !== '' ? $sides[0] : '0';
-            $right  = isset($sides[1]) && $sides[1] !== '' ? $sides[1] : '0';
-            $bottom = isset($sides[2]) && $sides[2] !== '' ? $sides[2] : '0';
-            $left   = isset($sides[3]) && $sides[3] !== '' ? $sides[3] : '0';
+            $sides = !empty($v['custom']) ? $this->split_positional_sides($v['custom']) : ['0', '0', '0', '0'];
+            list($top, $right, $bottom, $left) = $sides;
             $not_responsive[] = $warp . '{' . $css_prop . ':' . "{$top}{$unit} {$right}{$unit} {$bottom}{$unit} {$left}{$unit};" . '}';
         }
     }
@@ -648,11 +646,8 @@ class Roobely_Css_Engine
             $global_val = isset($v['global']) ? $v['global'] : '0';
             $not_responsive[] = $warp . '{border-width:' . $global_val . $unit . ';' . $non_responsive_css . '}';
         } else {
-            $sides = !empty($v['custom']) ? preg_split('/\s+/', trim($v['custom'])) : ['0', '0', '0', '0'];
-            $top    = isset($sides[0]) && $sides[0] !== '' ? $sides[0] : '0';
-            $right  = isset($sides[1]) && $sides[1] !== '' ? $sides[1] : '0';
-            $bottom = isset($sides[2]) && $sides[2] !== '' ? $sides[2] : '0';
-            $left   = isset($sides[3]) && $sides[3] !== '' ? $sides[3] : '0';
+            $sides = !empty($v['custom']) ? $this->split_positional_sides($v['custom']) : ['0', '0', '0', '0'];
+            list($top, $right, $bottom, $left) = $sides;
             $not_responsive[] = $warp . '{border-width:' . "{$top}{$unit} {$right}{$unit} {$bottom}{$unit} {$left}{$unit};" . $non_responsive_css . '}';
         }
     }

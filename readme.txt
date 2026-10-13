@@ -4,7 +4,7 @@ Donate link: https://roobely.com
 Tags: blocks, page-builder, block-editor, responsive, custom-blocks
 Requires at least: 6.1
 Tested up to: 7.1
-Stable tag: 1.0.10
+Stable tag: 1.0.11
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -254,6 +254,10 @@ Use the WordPress.org support forum for the free plugin, or https://roobely.com/
 Roobely Pro automatically converts your Qubely and Qubely Pro blocks to Roobely blocks and keeps their content and styling, so you can switch without rebuilding your pages. Automatic conversion is a Roobely Pro feature. Follow the step-by-step guide: https://roobely.com/tutorial/
 
 == Changelog ==
+= 1.0.11 =
+
+Fixed: Custom per-corner border radius (and custom padding, margin and border width) applied to the wrong corners or sides on the front end when some corners were left empty. Front-end CSS now matches the editor for both Roobely-saved and Qubely-converted blocks.
+
 = 1.0.10 =
 
 Improved: Smarter handling of legacy Qubely content in the editor, with a helpful notice and upgrade path to Roobely Pro.

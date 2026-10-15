@@ -379,6 +379,9 @@ class ROOBELY_Settings
                     <a class="nav-tab <?php echo esc_attr($index === 0 ? 'nav-tab-active' : '') ?>"
                         href="#<?php echo esc_attr($key) ?>"><?php echo esc_html($options['label']) ?></a>
                     <?php
+                    if ('advanced' === $key) {
+                        ROOBELY_Qubely_Conversion_Tab::nav();
+                    }
                 }
                 ?>
             </div>
@@ -423,13 +426,20 @@ class ROOBELY_Settings
                                 echo "</tbody></table>";
                             }
                         }
+                        if ('advanced' === $key) {
+                            ROOBELY_Qubely_Conversion_Tab::advanced_extra();
+                        }
                         ?>
                     </div>
                     <?php
+                    if ('advanced' === $key) {
+                        ROOBELY_Qubely_Conversion_Tab::panel();
+                    }
                 }
                 submit_button('Save changes', 'primary', 'roobely_option_save');
                 ?>
             </form>
+            <?php ROOBELY_Qubely_Conversion_Tab::forms(); ?>
         </div>
         <?php
     }

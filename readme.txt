@@ -4,7 +4,7 @@ Donate link: https://roobely.com
 Tags: blocks, page-builder, block-editor, responsive, custom-blocks
 Requires at least: 6.1
 Tested up to: 7.1
-Stable tag: 1.0.12
+Stable tag: 1.0.13
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -254,6 +254,14 @@ Use the WordPress.org support forum for the free plugin, or https://roobely.com/
 Roobely Pro automatically converts your Qubely and Qubely Pro blocks to Roobely blocks and keeps their content and styling, so you can switch without rebuilding your pages. Automatic conversion is a Roobely Pro feature. Follow the step-by-step guide: https://roobely.com/tutorial/
 
 == Changelog ==
+= 1.0.13 =
+
+New: Roobely > Settings has a "Qubely Conversion" tab next to "Advanced". It lists what on the site still uses Qubely (posts, saved Qubely CSS, Customizer CSS, theme CSS files, the qubely-default-styles file), with a count for each. Converting needs Roobely Pro with an active license: without it, the "Run conversion now" button is disabled. Roobely itself never changes anything here; nothing is converted automatically.
+Fixed: a Row set to Alignment "None" no longer shows full width or wide on the front end when its saved markup still has the alignfull/alignwide class (for example a Row nested inside a Full-width Row, saved before 1.0.8). No re-save needed. Only the Row's own outer wrapper is changed; Full and Wide Rows, shape dividers and inner markup are untouched.
+New: "Hide this tab permanently" removes the tab (and Roobely Pro's conversion reminder). "Show Qubely Conversion tab" on the Advanced tab brings it back.
+Changed: A newly inserted Inner Row now copies its parent Row's Container setting (Boxed or Full Width). You can still change it afterwards; existing rows are unchanged.
+Changed: tests/ is no longer included in the plugin zip.
+
 = 1.0.12 =
 
 Fixed: Duplicating a block (or copying and pasting it) now gives the copy its own ID, so changing the copy's colors or settings no longer changes the original. Pages that already contain such copies are repaired the next time they are opened in the editor.

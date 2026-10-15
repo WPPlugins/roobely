@@ -18,6 +18,7 @@ class ROOBELY_Options
     public function init()
     {
         require __DIR__ . '/admin-views/Settings.php';
+        require_once __DIR__ . '/admin-views/QubelyConversion.php';
         $this->settings = new ROOBELY_Settings();
     }
 

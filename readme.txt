@@ -4,7 +4,7 @@ Donate link: https://roobely.com
 Tags: blocks, page-builder, block-editor, responsive, custom-blocks
 Requires at least: 6.1
 Tested up to: 7.1
-Stable tag: 1.0.14
+Stable tag: 1.0.15
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -254,6 +254,11 @@ Use the WordPress.org support forum for the free plugin, or https://roobely.com/
 Roobely Pro automatically converts your Qubely and Qubely Pro blocks to Roobely blocks and keeps their content and styling, so you can switch without rebuilding your pages. Automatic conversion is a Roobely Pro feature. Follow the step-by-step guide: https://roobely.com/tutorial/
 
 == Changelog ==
+= 1.0.15 =
+
+Fixed: Roobely blocks could show up unstyled on the frontend when a page's block IDs changed on save but the editor's copy of the page CSS was not updated. Roobely now checks the saved CSS against the blocks on the page, both on save and on the frontend, and builds server-side CSS for any block it does not cover. The result is cached, so it is not rebuilt on every page view. Pages that are already affected are fixed on their next view, with no re-save needed.
+Improved: If the editor cannot save a page's block styles, it now shows a notice instead of failing silently, and one broken block no longer stops styles from being saved for the rest of the page.
+
 = 1.0.14 =
 
 Fixed: Typing "succeed" in a Roobely block no longer turns the word into Korean characters. The editor recovery script was reading the letters "uccee" inside that word as a unicode escape and replacing them with a Hangul syllable. Ordinary words are left as typed. Real escaped content, such as u003c, is still decoded.

@@ -1618,7 +1618,7 @@ public function active_theme_preset()
         if (!$request->get_param('isPreviewing')) {
             update_post_meta($post_id, '_roobely_css_from_editor', $css);
             update_post_meta($post_id, '_roobely_css', $css);
-            $this->sync_filesystem_css_file($post_id, $css);
+            $this->sync_filesystem_css_file($post_id, $this->reconcile_editor_css($post_id, $css, null, true));
         }
 
         return rest_ensure_response(['success' => true]);
@@ -2404,6 +2404,12 @@ public function active_theme_preset()
                 }
             }
 
+            if (!empty($editor_css)) {
+                // Cached after the first check; refreshes the CSS file when
+                // the stored editor CSS no longer covers the page's block IDs.
+                $this->reconcile_editor_css($post_id, $editor_css);
+            }
+
             $has_css_file = file_exists($css_path) && filesize($css_path) > 0;
             if ($has_css_file) {
                 $css_dir_url = trailingslashit($upload_dir['baseurl']);
@@ -2580,7 +2586,7 @@ public function active_theme_preset()
         // Update, so a generator revision must not overwrite it.
         $editor_css = get_post_meta($post_id, '_roobely_css_from_editor', true);
         if (!empty($editor_css)) {
-            return $editor_css;
+            return $this->reconcile_editor_css($post_id, $editor_css);
         }
 
         $generated_css = get_post_meta($post_id, '_roobely_css', true);
@@ -2596,6 +2602,113 @@ public function active_theme_preset()
         }
 
         return $this->generate_and_store_block_css($post_id, $content);
+    }
+
+    /**
+     * Collect the uniqueIds of Roobely blocks stored directly in a post
+     * (inner blocks included, reusable block refs excluded - their CSS is
+     * printed separately by add_reusable_css()).
+     *
+     * @param array $blocks parse_blocks() output.
+     * @param array $out    Map of uniqueId => block.
+     * @return array
+     */
+    private function collect_roobely_unique_blocks($blocks, $out = array())
+    {
+        if (!is_array($blocks)) {
+            return $out;
+        }
+        foreach ($blocks as $block) {
+            if (!is_array($block)) {
+                continue;
+            }
+            $name = isset($block['blockName']) ? (string) $block['blockName'] : '';
+            if (0 === strpos($name, 'roobely/') && !empty($block['attrs']['uniqueId']) && is_string($block['attrs']['uniqueId'])) {
+                $id = sanitize_html_class($block['attrs']['uniqueId']);
+                if ('' !== $id && !isset($out[$id])) {
+                    $out[$id] = $block;
+                }
+            }
+            if (!empty($block['innerBlocks'])) {
+                $out = $this->collect_roobely_unique_blocks($block['innerBlocks'], $out);
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Return the CSS to print for a post that has editor-generated CSS.
+     *
+     * The editor copy stays authoritative for every block it covers. Blocks
+     * whose uniqueId is missing from it (IDs changed on save while the editor
+     * CSS request failed) get server-generated CSS appended, so the page is
+     * never left unstyled. The result is cached in `_roobely_css_reconcile`
+     * keyed on the editor CSS, the block ID set and the engine version, so
+     * the frontend does not regenerate on every request.
+     *
+     * @since 1.0.15
+     * @param int         $post_id
+     * @param string      $editor_css
+     * @param string|null $content    post_content (loaded when null).
+     * @param bool        $force      Ignore the cache.
+     * @return string
+     */
+    private function reconcile_editor_css($post_id, $editor_css, $content = null, $force = false)
+    {
+        $post_id    = absint($post_id);
+        $editor_css = is_string($editor_css) ? $editor_css : '';
+        if (!$post_id || '' === $editor_css) {
+            return $editor_css;
+        }
+        if (null === $content) {
+            $content = get_post_field('post_content', $post_id);
+        }
+        $content = is_string($content) ? $content : '';
+
+        $blocks = ('' !== $content && false !== strpos($content, '<!-- wp:roobely/')) ? $this->collect_roobely_unique_blocks(parse_blocks($content)) : array();
+        $ids    = array_keys($blocks);
+        sort($ids);
+        $sig = md5(self::CSS_ENGINE_VERSION . '|' . md5($editor_css) . '|' . implode(',', $ids));
+
+        if (!$force) {
+            $cached = get_post_meta($post_id, '_roobely_css_reconcile', true);
+            if (is_array($cached) && isset($cached['sig'], $cached['extra']) && $cached['sig'] === $sig) {
+                return '' === $cached['extra'] ? $editor_css : $editor_css . $cached['extra'];
+            }
+        }
+
+        $extra   = '';
+        $missing = array();
+        foreach ($blocks as $id => $block) {
+            if (preg_match('/\.roobely-block-' . preg_quote($id, '/') . '(?![A-Za-z0-9_-])/', $editor_css)) {
+                continue;
+            }
+            $missing[] = $id;
+            $attrs     = isset($block['attrs']) && is_array($block['attrs']) ? $block['attrs'] : array();
+            $block_css = $this->get_css_engine()->generate_block_css($block['blockName'], $attrs);
+            if (empty($block_css)) {
+                $block_css = $this->generate_css_from_block_attributes($attrs);
+            }
+            if (!empty($block_css)) {
+                $extra .= $block_css;
+            }
+        }
+        if ('' !== $extra) {
+            $extra = $this->sanitize_css($extra);
+        }
+
+        update_post_meta($post_id, '_roobely_css_reconcile', array(
+            'sig'     => $sig,
+            'extra'   => (string) $extra,
+            'missing' => $missing,
+        ));
+
+        $css = '' === $extra ? $editor_css : $editor_css . $extra;
+        if (!$force) {
+            // Keep the "File System" copy in step with what we now print.
+            $this->sync_filesystem_css_file($post_id, $css);
+        }
+        return $css;
     }
 
     /**
@@ -2710,7 +2823,11 @@ public function active_theme_preset()
 
         $editor_css = get_post_meta($post_id, '_roobely_css_from_editor', true);
         if (!empty($editor_css)) {
-            $this->sync_filesystem_css_file($post_id, $editor_css);
+            // The editor copy can lag behind post_content (block IDs changed
+            // but the editor CSS request failed or never ran). Rebuild CSS for
+            // any block whose uniqueId the editor copy does not cover.
+            $css = $this->reconcile_editor_css($post_id, $editor_css, $post->post_content, true);
+            $this->sync_filesystem_css_file($post_id, $css);
             $this->generate_and_store_interaction_json($post_id, $post->post_content);
             return;
         }

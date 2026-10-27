@@ -4,7 +4,7 @@ Donate link: https://roobely.com
 Tags: blocks, page-builder, block-editor, responsive, custom-blocks
 Requires at least: 6.1
 Tested up to: 7.1
-Stable tag: 1.0.15
+Stable tag: 1.0.16
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -254,6 +254,10 @@ Use the WordPress.org support forum for the free plugin, or https://roobely.com/
 Roobely Pro automatically converts your Qubely and Qubely Pro blocks to Roobely blocks and keeps their content and styling, so you can switch without rebuilding your pages. Automatic conversion is a Roobely Pro feature. Follow the step-by-step guide: https://roobely.com/tutorial/
 
 == Changelog ==
+= 1.0.16 =
+
+Fixed: media picker opening unstyled in the WordPress 7.1 iframed editor. On some sites the Insert/Upload media window in Roobely blocks (and in other blocks) showed as plain text over the page ("Select or Upload Media", "Upload files", "Media Library") because the media library stylesheet was missing from the editor screen. Roobely now checks for that stylesheet when the media window opens and adds it if it is missing. No changes to blocks or saved content.
+
 = 1.0.15 =
 
 Fixed: Roobely blocks could show up unstyled on the frontend when a page's block IDs changed on save but the editor's copy of the page CSS was not updated. Roobely now checks the saved CSS against the blocks on the page, both on save and on the frontend, and builds server-side CSS for any block it does not cover. The result is cached, so it is not rebuilt on every page view. Pages that are already affected are fixed on their next view, with no re-save needed.

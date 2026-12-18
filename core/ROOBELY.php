@@ -14,12 +14,15 @@ class ROOBELY_MAIN
     /** @var Roobely_Css_Engine|null Lazy-loaded server-side CSS generator (see core/CssEngine.php) */
     private $css_engine = null;
 
+    /** @var bool Saved :root CSS has already been attached for this request. */
+    private $global_design_css_printed = false;
+
     /**
      * Revision of the server CSS generator. Cached `_roobely_css` written
      * before an editor save is rebuilt when this changes, so a migrated page
      * picks up generator fixes without a manual Update.
      */
-    const CSS_ENGINE_VERSION = '3';
+    const CSS_ENGINE_VERSION = '4';
 
     /**
      * @since 1.7.0
@@ -65,6 +68,12 @@ class ROOBELY_MAIN
 
         // Add Styles and Scripts
         add_action('wp_enqueue_scripts', [$this, 'roobely_enqueue_style']);
+        // Saved :root variables. On the front end this runs after
+        // roobely_enqueue_style (priority 10) so the inline CSS is attached
+        // to the bundle and prints after its default :root colors. The
+        // editor canvas only fires enqueue_block_assets.
+        add_action('wp_enqueue_scripts', [$this, 'enqueue_global_design_css'], 20);
+        add_action('enqueue_block_assets', [$this, 'enqueue_global_design_css'], 20);
 
         add_action('wp_enqueue_scripts', [$this, 'roobely_enqueue_scripts']);
 
@@ -98,7 +107,11 @@ class ROOBELY_MAIN
         // roobely admin class
         add_filter('admin_body_class', [$this, 'roobely_editor_bodyclass']);
         add_filter('body_class', [$this, 'add_custom_class']);
-        add_filter('the_content', [$this, 'strip_sensitive_form_hidden_fields'], 20);
+        // After Pro's render_block callback (priority 10). The block-specific
+        // hook runs second, so Free still strips when Pro is absent and only
+        // repeats a no-op when Pro already removed the same inputs.
+        add_filter('render_block_roobely/contactform', [$this, 'strip_sensitive_form_hidden_fields'], 10, 1);
+        add_filter('render_block_roobely/form', [$this, 'strip_sensitive_form_hidden_fields'], 10, 1);
 
         // roobely global container width
         add_action('wp_enqueue_scripts', [$this, 'roobely_global_container_width']);
@@ -209,6 +222,11 @@ class ROOBELY_MAIN
                 if (!empty($inner)) {
                     $output .= $selector . '{' . $inner . '}';
                 }
+            } elseif ($this->is_root_selector($selector)) {
+                $properties = $this->filter_root_custom_properties($body);
+                if ($properties !== '') {
+                    $output .= ':root{' . $properties . '}';
+                }
             } elseif ($this->is_allowed_roobely_selector($selector)) {
                 $output .= $selector . '{' . $body . '}';
             }
@@ -258,6 +276,48 @@ class ROOBELY_MAIN
             }
         }
         return false;
+    }
+
+    /**
+     * Global typography and color presets are custom properties on :root.
+     * They are not block selectors, but dropping them makes every
+     * var(--roobely-typo-*) / var(--qubely-color-*) rule resolve to nothing.
+     */
+    private function is_root_selector($selector)
+    {
+        $parts = array_map('trim', explode(',', (string) $selector));
+        if (empty($parts)) {
+            return false;
+        }
+        foreach ($parts as $part) {
+            if (strtolower($part) !== ':root') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Keep only Roobely/Qubely custom properties inside a :root rule.
+     */
+    private function filter_root_custom_properties($body)
+    {
+        $kept = '';
+        foreach (explode(';', (string) $body) as $declaration) {
+            $declaration = trim($declaration);
+            if ($declaration === '' || strpos($declaration, ':') === false) {
+                continue;
+            }
+            list($property, $value) = array_map('trim', explode(':', $declaration, 2));
+            if (!preg_match('/^--(?:roobely|qubely)-(?:typo\d+-[\w-]+|color-\d+)$/', $property)) {
+                continue;
+            }
+            if ($value === '' || preg_match('/url\s*\(|expression\s*\(|javascript:/i', $value)) {
+                continue;
+            }
+            $kept .= $property . ':' . $value . ';';
+        }
+        return $kept;
     }
 
     /**
@@ -447,23 +507,18 @@ public function active_theme_preset()
     }
 
     /**
-     * Remove sensitive legacy hidden fields from saved static form markup.
+     * Remove email and reCAPTCHA secret inputs from a rendered form block.
      *
-     * Older saved content may still contain these inputs. The submit handler now
-     * derives values from saved block attributes server-side, so frontend hidden
-     * copies are no longer needed.
+     * Scoped to roobely/contactform and roobely/form. Message fields and the
+     * site key are left for the form script. Settings are read from the
+     * saved block attributes when the form is submitted.
+     *
+     * @param string $block_content Rendered block HTML.
+     * @return string
      */
-    public function strip_sensitive_form_hidden_fields($content)
+    public function strip_sensitive_form_hidden_fields($block_content)
     {
-        if (false === strpos($content, 'roobely-block-contact-form')) {
-            return $content;
-        }
-
-        return preg_replace(
-            "~<input\\b[^>]*\\bname=([\"'])(recaptcha-secret-key|email-receiver|email-headers|email-subject|email-body)\\1[^>]*>~i",
-            '',
-            $content
-        );
+        return roobely_strip_form_setting_inputs($block_content);
     }
 
     /**
@@ -548,6 +603,13 @@ public function active_theme_preset()
             'import_with_global_settings' => $enable_global_settings,
             'publishedPosts'              => wp_count_posts()->publish,
             'is_core_active'              => is_plugin_active('roobely-core/roobely-core.php'),
+            // 1 when this editor deprecates the InnerBlocks template prop
+            // (WordPress 7.2+ or Gutenberg 23.8+). The blocks then seed their
+            // dynamic templates themselves. Older editors still receive the prop.
+            'innerBlocksTemplatePropDeprecated' => roobely_editor_deprecates_inner_blocks_template_prop(
+                get_bloginfo('version'),
+                defined('GUTENBERG_VERSION') ? GUTENBERG_VERSION : null
+            ) ? 1 : 0,
         ];
 
         // The Google Maps API key entry is only added to the localized data
@@ -786,76 +848,161 @@ public function active_theme_preset()
      */
     public function roobely_load_googlefonts()
     {
-        // Global settings fonts
-        $contains_roobely_blocks = false;
-        $block_fonts            = [];
-        $option_data            = get_option('roobely_options');
-        
-        // Default is 'no' - user must explicitly enable Google Fonts (privacy compliance)
-        $load_google_fonts = isset($option_data['load_google_fonts']) ? sanitize_text_field($option_data['load_google_fonts']) : 'no';
+        if (!$this->is_google_fonts_enabled()) {
+            return;
+        }
 
-        if ($load_google_fonts == 'yes') {
-            $blocks                 = $this->parse_all_blocks();
-            $contains_roobely_blocks = $this->has_roobely_blocks($blocks);
+        $blocks = $this->blocks_for_font_loading();
+        $in_editor = is_admin();
+        if (!$in_editor && !$this->has_roobely_blocks($blocks)) {
+            return;
+        }
 
-            if ($contains_roobely_blocks) {
-                $block_fonts      = $this->gather_block_fonts($blocks, $block_fonts);
-                $global_settings  = get_option($this->option_keyword);
-                // SECURITY/STABILITY FIX: get_option() can return non-string data
-                // (array, int, bool, etc). Only pass a string into json_decode().
-                if (!is_string($global_settings) || $global_settings === '') {
-                    $global_settings = [];
-                } else {
-                    $decoded_settings = json_decode($global_settings, true);
-                    $global_settings  = is_array($decoded_settings) ? $decoded_settings : [];
+        $settings = $this->read_global_design_settings();
+        $faces = array_merge(
+            roobely_google_font_faces_from_settings($settings),
+            roobely_google_font_faces_from_blocks($blocks)
+        );
+        $url = roobely_google_fonts_url($faces);
+        if ($url === '') {
+            return;
+        }
+
+        // null version: WordPress must not append &ver=, which is not part of the css2 query.
+        wp_enqueue_style('roobely-google-fonts', $url, array(), null);
+    }
+
+    /**
+     * Print the active preset's color and typography custom properties.
+     *
+     * Runs on the front end (wp_head and filesystem CSS modes both still
+     * print queued styles) and inside the editor canvas.
+     */
+    public function enqueue_global_design_css()
+    {
+        if ($this->global_design_css_printed) {
+            return;
+        }
+
+        $css = $this->get_css_engine()->global_design_css($this->read_global_design_settings());
+        if ($css === '') {
+            $this->global_design_css_printed = true;
+            return;
+        }
+
+        // Prefer the bundle (production) or style.min.css (development).
+        // Inline style on that handle prints after the file, so the saved
+        // colors beat the bundle defaults. enqueue_block_assets runs before
+        // the bundle is registered on the front end; wait for priority 20.
+        $parent = '';
+        foreach (array('roobely-bundle', 'roobely-style-min') as $handle) {
+            if (wp_style_is($handle, 'enqueued') || wp_style_is($handle, 'registered')) {
+                if (!wp_style_is($handle, 'enqueued')) {
+                    wp_enqueue_style($handle);
                 }
-                $gfonts           = '';
-                $all_global_fonts = [];
-                if (isset($global_settings['presets']) && isset($global_settings['presets'][$global_settings['activePreset']]) && isset($global_settings['presets'][$global_settings['activePreset']]['typography'])) {
-                    $all_global_fonts = $this->colsFromArray(array_column($global_settings['presets'][$global_settings['activePreset']]['typography'], 'value'), ['family', 'weight']);
-                }
-                if (count($all_global_fonts) > 0) {
-                    $global_fonts = array_column($all_global_fonts, 'family');
-
-                    $all_fonts = array_unique(array_merge($global_fonts, $block_fonts));
-
-                    if (!empty($all_fonts)) {
-                        $system = [
-                            'Arial',
-                            'Tahoma',
-                            'Verdana',
-                            'Helvetica',
-                            'Times New Roman',
-                            'Trebuchet MS',
-                            'Georgia',
-                        ];
-
-                        $gfonts_attr = ':100,100italic,200,200italic,300,300italic,400,400italic,500,500italic,600,600italic,700,700italic,800,800italic,900,900italic';
-
-                        foreach ($all_fonts as $font) {
-                            if (!in_array($font, $system, true) && !empty($font)) {
-                                $gfonts .= str_replace(' ', '+', trim($font)) . $gfonts_attr . '|';
-                            }
-                        }
-                    }
-
-                    if (!empty($gfonts)) {
-                        $query_args = [
-                            'family' => $gfonts,
-                            'display' => 'swap',
-                        ];
-
-                        wp_register_style(
-                            'roobely-google-fonts',
-                            add_query_arg($query_args, 'https://fonts.googleapis.com/css2'),
-                            [],
-                            ROOBELY_VERSION
-                        );
-                        wp_enqueue_style('roobely-google-fonts');
-                    }
-                }
+                $parent = $handle;
+                break;
             }
         }
+        if ($parent === '' && !is_admin() && current_action() === 'enqueue_block_assets') {
+            return;
+        }
+
+        if ($parent !== '') {
+            wp_add_inline_style($parent, $css);
+        } else {
+            wp_register_style('roobely-global-design', false, array(), ROOBELY_VERSION);
+            wp_enqueue_style('roobely-global-design');
+            wp_add_inline_style('roobely-global-design', $css);
+        }
+        $this->global_design_css_printed = true;
+
+        if (is_admin()) {
+            $this->roobely_load_googlefonts();
+        }
+    }
+
+    /**
+     * Blocks whose font families should be loaded. The front end uses the
+     * main query. The editor is not a singular query, so use the post being edited.
+     *
+     * @return array
+     */
+    private function blocks_for_font_loading()
+    {
+        $blocks = $this->parse_all_blocks();
+        if (!empty($blocks) || !is_admin()) {
+            return is_array($blocks) ? $blocks : array();
+        }
+
+        $post_id = get_the_ID();
+        if (!$post_id && isset($_GET['post'])) {
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only post id for the editor screen
+            $post_id = absint(wp_unslash($_GET['post']));
+        }
+        if (!$post_id) {
+            return array();
+        }
+        $post = get_post($post_id);
+        if (!$post || !is_string($post->post_content) || $post->post_content === '') {
+            return array();
+        }
+        $parsed = parse_blocks($post->post_content);
+        return is_array($parsed) ? $parsed : array();
+    }
+
+    /**
+     * Global design settings. Prefer roobely_global_options. A site converted
+     * from Qubely may still only have qubely_global_options until the first save.
+     *
+     * @return array
+     */
+    private function read_global_design_settings()
+    {
+        $raw = get_option('roobely_global_options', false);
+        if ($this->global_option_is_unset($raw)) {
+            $raw = get_option('qubely_global_options', false);
+        }
+        return $this->decode_global_option($raw);
+    }
+
+    /**
+     * @param mixed $raw
+     * @return bool
+     */
+    private function global_option_is_unset($raw)
+    {
+        if ($raw === false || $raw === null || $raw === '') {
+            return true;
+        }
+        if (is_string($raw)) {
+            $trim = trim($raw);
+            return $trim === '' || $trim === '{}' || $trim === '[]' || $trim === 'null';
+        }
+        if (is_array($raw)) {
+            return $raw === array();
+        }
+        return false;
+    }
+
+    /**
+     * @param mixed $raw
+     * @return array
+     */
+    private function decode_global_option($raw)
+    {
+        if (is_array($raw)) {
+            return $raw;
+        }
+        if (is_object($raw)) {
+            $decoded = json_decode(wp_json_encode($raw), true);
+            return is_array($decoded) ? $decoded : array();
+        }
+        if (!is_string($raw) || trim($raw) === '') {
+            return array();
+        }
+        $decoded = json_decode($raw, true);
+        return is_array($decoded) ? $decoded : array();
     }
 
     /**
@@ -1073,8 +1220,10 @@ public function active_theme_preset()
             }
         }
 
-        $css  = '.entry-content .alignwide{margin-left:-80px;margin-right:-80px;}';
-        $css .= '.entry-content .alignfull{margin-left:calc(-100vw / 2 + 100% / 2);margin-right:calc(-100vw / 2 + 100% / 2);max-width:100vw;}';
+        // No negative side margin for .alignwide: Qubely never added one, and it
+        // pushed wide rows past the viewport on phones. Themes that support wide
+        // alignment ship their own rule.
+        $css  = '.entry-content .alignfull{margin-left:calc(-100vw / 2 + 100% / 2);margin-right:calc(-100vw / 2 + 100% / 2);max-width:100vw;}';
 
         wp_register_style('roobely-align-wide', false, [], ROOBELY_VERSION);
         wp_enqueue_style('roobely-align-wide');
@@ -1796,18 +1945,9 @@ public function active_theme_preset()
     {
         try {
 
-            $settings = get_option($this->option_keyword);
-
-            // SECURITY FIX: Validate the option is a string before json_decode,
-            // and validate the decode result before using it.
-            if (!is_string($settings) || $settings === '') {
+            $settings = json_decode(wp_json_encode($this->read_global_design_settings()));
+            if (!is_object($settings)) {
                 $settings = json_decode('{}');
-            } else {
-                $settings = json_decode($settings);
-                // Ensure json_decode returned a valid object, not null or false
-                if (!is_object($settings)) {
-                    $settings = json_decode('{}');
-                }
             }
 
             $palette = get_theme_support('roobely-color-palette');
@@ -2021,6 +2161,8 @@ public function active_theme_preset()
         $css = '';
 
         if (is_array($blocks) && !empty($blocks)) {
+            // :root variables are printed once by enqueue_global_design_css().
+            // Putting them in the per-page CSS as well printed every variable twice.
             $css = $this->process_blocks_for_css($blocks);
         }
 
@@ -2033,23 +2175,31 @@ public function active_theme_preset()
      * @param array $blocks Array of blocks
      * @return string Generated CSS
      */
-    private function process_blocks_for_css($blocks, $processed_refs = [])
+    private function process_blocks_for_css($blocks, $processed_refs = [], $skip_global_typo = false)
     {
         $css = '';
 
         foreach ($blocks as $block) {
+            if (!is_array($block)) {
+                continue;
+            }
+            $block_skip = $skip_global_typo;
             if (
                 isset($block['blockName'], $block['attrs']['ref']) &&
                 'core/block' === $block['blockName']
             ) {
                 $ref_id = absint($block['attrs']['ref']);
+                $block_skip = $block_skip || roobely_reusable_block_skips_global_typo(
+                    $ref_id,
+                    isset($block['attrs']) && is_array($block['attrs']) ? $block['attrs'] : array()
+                );
                 if ($ref_id && !in_array($ref_id, $processed_refs, true)) {
                     $processed_refs[] = $ref_id;
                     $reusable_content = get_post_field('post_content', $ref_id);
                     if (!empty($reusable_content)) {
                         $reusable_blocks = parse_blocks($reusable_content);
                         if (is_array($reusable_blocks)) {
-                            $css .= $this->process_blocks_for_css($reusable_blocks, $processed_refs);
+                            $css .= $this->process_blocks_for_css($reusable_blocks, $processed_refs, $block_skip);
                         }
                     }
                 }
@@ -2059,13 +2209,17 @@ public function active_theme_preset()
             if (isset($block['blockName']) && strpos($block['blockName'], 'roobely/') === 0) {
                 // Generate CSS from block attributes
                 if (isset($block['attrs']) && is_array($block['attrs'])) {
+                    $attrs = $block['attrs'];
+                    if ($block_skip || roobely_block_attrs_skip_global_typo($attrs)) {
+                        $attrs = roobely_attrs_without_global_typography($attrs);
+                    }
                     // Prefer the new metadata-driven engine (core/CssEngine.php) for
                     // blocks it's been ported to; fall back to the legacy per-attribute
                     // generator for everything else until they're all ported.
                     $engine = $this->get_css_engine();
-                    $generated_block_styles = $engine->generate_block_css($block['blockName'], $block['attrs']);
+                    $generated_block_styles = $engine->generate_block_css($block['blockName'], $attrs);
                     if (empty($generated_block_styles)) {
-                        $generated_block_styles = $this->generate_css_from_block_attributes($block['attrs']);
+                        $generated_block_styles = $this->generate_css_from_block_attributes($attrs);
                     }
                     if (!empty($generated_block_styles)) {
                         $css .= $generated_block_styles;
@@ -2075,7 +2229,7 @@ public function active_theme_preset()
 
             // Process inner blocks
             if (isset($block['innerBlocks']) && is_array($block['innerBlocks']) && !empty($block['innerBlocks'])) {
-                $css .= $this->process_blocks_for_css($block['innerBlocks'], $processed_refs);
+                $css .= $this->process_blocks_for_css($block['innerBlocks'], $processed_refs, $block_skip);
             }
         }
 

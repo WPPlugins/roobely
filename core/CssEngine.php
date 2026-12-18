@@ -37,6 +37,7 @@ if (!defined('ABSPATH')) {
  * @since 1.7.0
  */
 require_once __DIR__ . '/CssEnginePositional.php';
+require_once __DIR__ . '/GoogleFonts.php';
 
 class Roobely_Css_Engine
 {
@@ -696,13 +697,226 @@ class Roobely_Css_Engine
     }
 
     /**
-     * Mirrors cssTypography() for the properties we support so far
-     * (size/height/spacing responsive + family/color/style/decoration/weight/transform).
-     * Global-typography-source and Google Font @import are intentionally not
-     * ported yet (see class docblock).
+     * :root custom properties for the active global color and typography preset.
+     *
+     * Matches assets/reactjs/src/helpers/globalCSS.js (setGlobalTypo_Variables
+     * and the color variables). Blocks that reference a preset then use
+     * var(--roobely-typoN-*). The same values are also written as
+     * --qubely-typoN-* / --qubely-color-N so converted Qubely CSS still resolves.
+     *
+     * @param array $settings Decoded global options (presets + activePreset).
+     * @return string
+     */
+    public function global_design_css($settings)
+    {
+        if (!is_array($settings)) {
+            return '';
+        }
+
+        $preset_key = isset($settings['activePreset']) ? $settings['activePreset'] : null;
+        $presets = isset($settings['presets']) && is_array($settings['presets']) ? $settings['presets'] : array();
+        if ($preset_key === null || !isset($presets[$preset_key]) || !is_array($presets[$preset_key])) {
+            return '';
+        }
+
+        $preset = $presets[$preset_key];
+        $root = array('md' => array(), 'sm' => array(), 'xs' => array());
+        $fixed = array();
+
+        if (!empty($preset['colors']) && is_array($preset['colors'])) {
+            $index = 1;
+            foreach ($preset['colors'] as $color) {
+                $safe = $this->sanitize_css_color($color);
+                if ($safe === '') {
+                    $index++;
+                    continue;
+                }
+                $fixed[] = '--roobely-color-' . $index . ':' . $safe . ';';
+                $fixed[] = '--qubely-color-' . $index . ':' . $safe . ';';
+                $index++;
+            }
+        }
+
+        if (!empty($preset['typography']) && is_array($preset['typography'])) {
+            $index = 1;
+            foreach ($preset['typography'] as $item) {
+                $value = is_array($item) && isset($item['value']) && is_array($item['value']) ? $item['value'] : (is_array($item) ? $item : array());
+                $this->append_global_typo_variables($value, $index, $root, $fixed);
+                $index++;
+            }
+        }
+
+        $css = '';
+        if (!empty($root['md']) || !empty($fixed)) {
+            $css .= ':root{' . $this->unique_declarations(array_merge($fixed, $root['md'])) . '}';
+        }
+        if (!empty($root['sm'])) {
+            $css .= '@media (max-width: 1199px) {:root{' . $this->unique_declarations($root['sm']) . '}}';
+        }
+        if (!empty($root['xs'])) {
+            $css .= '@media (max-width: 991px) {:root{' . $this->unique_declarations($root['xs']) . '}}';
+        }
+
+        return $css;
+    }
+
+    /**
+     * One declaration per custom property. A Roobely name and its --qubely-*
+     * alias are different properties and both stay.
+     *
+     * @param array $declarations Declaration strings, each ending in ";".
+     * @return string
+     */
+    private function unique_declarations($declarations)
+    {
+        $seen = array();
+        $out = '';
+        foreach ($declarations as $declaration) {
+            foreach (explode(';', (string) $declaration) as $part) {
+                $part = trim($part);
+                if ($part === '' || strpos($part, ':') === false) {
+                    continue;
+                }
+                $name = strtolower(trim(strstr($part, ':', true)));
+                if (isset($seen[$name])) {
+                    continue;
+                }
+                $seen[$name] = true;
+                $out .= $part . ';';
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * @param array $value Typography value from a global preset.
+     * @param int   $index 1-based preset index (globalSource).
+     * @param array $root  Device buckets of custom properties.
+     * @param array $fixed Non-responsive custom properties.
+     */
+    private function append_global_typo_variables($value, $index, &$root, &$fixed)
+    {
+        if (!is_array($value)) {
+            return;
+        }
+
+        foreach (array(
+            'size' => 'font-size',
+            'height' => 'line-height',
+            'spacing' => 'letter-spacing',
+        ) as $field => $prop) {
+            if (empty($value[$field]) || !is_array($value[$field])) {
+                continue;
+            }
+            $token = $value[$field];
+            $unit = isset($token['unit']) && $token['unit'] !== '' ? $this->sanitize_css_unit($token['unit']) : 'px';
+            foreach (array('md', 'sm', 'xs') as $device) {
+                if (!$this->has_device_value($token, $device)) {
+                    continue;
+                }
+                $number = $this->sanitize_numeric_css_value($token[$device]);
+                $decl = $this->typo_custom_property($index, $prop, $number . $unit);
+                $root[$device][] = $decl;
+            }
+        }
+
+        if (!empty($value['family'])) {
+            $family = $this->sanitize_font_family($value['family']);
+            $type = $this->sanitize_generic_family(isset($value['type']) ? $value['type'] : 'sans-serif');
+            if ($family !== '') {
+                $fixed[] = $this->typo_custom_property($index, 'font-family', "'" . $family . "'," . $type);
+            }
+        }
+
+        if (isset($value['weight']) && $value['weight'] !== '') {
+            $variant = roobely_google_font_variant($value['weight'], isset($value['style']) ? $value['style'] : '');
+            $fixed[] = $this->typo_custom_property($index, 'font-weight', (string) $variant['weight']);
+            $fixed[] = $this->typo_custom_property($index, 'font-style', $variant['italic'] ? 'italic' : 'normal');
+        } elseif (!empty($value['style']) && !is_array($value['style'])) {
+            $style = strtolower((string) $value['style']) === 'italic' ? 'italic' : 'normal';
+            $fixed[] = $this->typo_custom_property($index, 'font-style', $style);
+        }
+
+        if (!empty($value['transform'])) {
+            $transform = $this->sanitize_text_transform($value['transform']);
+            if ($transform !== '') {
+                $fixed[] = $this->typo_custom_property($index, 'text-transform', $transform);
+            }
+        }
+    }
+
+    /**
+     * Write one custom property under both the Roobely and Qubely prefixes.
+     */
+    private function typo_custom_property($index, $prop, $value)
+    {
+        $index = (int) $index;
+        return '--roobely-typo' . $index . '-' . $prop . ':' . $value . ';'
+            . '--qubely-typo' . $index . '-' . $prop . ':' . $value . ';';
+    }
+
+    private function sanitize_font_family($family)
+    {
+        $family = preg_replace("/[^A-Za-z0-9 \\-]/", '', (string) $family);
+        return trim($family);
+    }
+
+    private function sanitize_generic_family($type)
+    {
+        $allowed = array('sans-serif', 'serif', 'monospace', 'cursive', 'fantasy');
+        $type = strtolower(trim((string) $type));
+        return in_array($type, $allowed, true) ? $type : 'sans-serif';
+    }
+
+    private function sanitize_css_unit($unit)
+    {
+        $unit = strtolower(trim((string) $unit));
+        return in_array($unit, array('px', 'em', 'rem', '%', 'vh', 'vw'), true) ? $unit : 'px';
+    }
+
+    private function sanitize_text_transform($transform)
+    {
+        $transform = strtolower(trim((string) $transform));
+        return in_array($transform, array('none', 'capitalize', 'uppercase', 'lowercase'), true) ? $transform : '';
+    }
+
+    private function sanitize_css_color($color)
+    {
+        $color = trim((string) $color);
+        if (preg_match('/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $color)) {
+            return $color;
+        }
+        if (preg_match('/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/', $color)) {
+            return $color;
+        }
+        return '';
+    }
+
+    /**
+     * Mirrors cssTypography(). A global preset emits the same var() rule the
+     * editor writes. Custom typography still emits size, line-height, spacing,
+     * family, weight and the other local properties. Google Font @import stays
+     * out of block CSS; the stylesheet is enqueued separately.
      */
     private function fold_typography($v, $warp, &$md, &$sm, &$xs, &$not_responsive)
     {
+        if (isset($v['activeSource']) && $v['activeSource'] === 'global') {
+            $index = 0;
+            if (isset($v['globalSource']) && $v['globalSource'] !== 'none' && $v['globalSource'] !== '') {
+                $index = (int) $v['globalSource'];
+            }
+            if ($index > 0) {
+                $not_responsive[] = $warp . '{font-family:var(--roobely-typo' . $index . '-font-family);'
+                    . 'font-size:var(--roobely-typo' . $index . '-font-size);'
+                    . 'font-weight:var(--roobely-typo' . $index . '-font-weight) !important;'
+                    . 'font-style:var(--roobely-typo' . $index . '-font-style) !important;'
+                    . 'line-height:var(--roobely-typo' . $index . '-line-height) !important;'
+                    . 'letter-spacing:var(--roobely-typo' . $index . '-letter-spacing);'
+                    . 'text-transform:var(--roobely-typo' . $index . '-text-transform);}';
+            }
+            return;
+        }
+
         $data = ['md' => [], 'sm' => [], 'xs' => []];
 
         if (!empty($v['size']) && is_array($v['size'])) {

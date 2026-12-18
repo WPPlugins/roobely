@@ -3,8 +3,8 @@ Contributors: tiger12, gteigland
 Donate link: https://roobely.com
 Tags: blocks, page-builder, block-editor, responsive, custom-blocks
 Requires at least: 6.1
-Tested up to: 7.1
-Stable tag: 1.0.17
+Tested up to: 7.2
+Stable tag: 1.0.22
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -253,7 +253,48 @@ Use the WordPress.org support forum for the free plugin, or https://roobely.com/
 = Coming from Qubely? =
 Roobely Pro automatically converts your Qubely and Qubely Pro blocks to Roobely blocks and keeps their content and styling, so you can switch without rebuilding your pages. Automatic conversion is a Roobely Pro feature. Follow the step-by-step guide: https://roobely.com/tutorial/
 
+== Security ==
+
+We take the security of Roobely seriously. If you believe you have found a security vulnerability, please report it privately so we can fix it before it is disclosed.
+
+* Email: security@gantry.org
+* Please include the Roobely version, the affected file or URL, steps to reproduce, and the impact you observed.
+* Please do not post vulnerabilities in the WordPress.org support forums or other public channels.
+
+We aim to acknowledge reports within 3 business days and to keep you updated until a fix is released. Security fixes are noted in the changelog with a "Security:" prefix. You can also report through the WordPress.org plugin security team (plugins@wordpress.org) or Wordfence and Patchstack's coordinated disclosure programs.
+
 == Changelog ==
+= 1.0.22 =
+
+Fixed: Italic text such as em and i tags now uses a real italic font. Every loaded weight is requested in italic as well as roman, and the Google Fonts address stays a valid css2 URL.
+Fixed: Saved global colors were losing to the default purple and blue in the block stylesheet, because those defaults were printed later. The saved colors are printed with the stylesheet and the defaults use :where(:root), so the saved colors win. Each color and typography variable is printed once.
+Fixed: A reusable block that Qubely never gave its own stylesheet was picking up global typography, including font size, and covering the theme's sizes. Set the post meta `_roobely_skip_global_typo` on that wp_block (or the block attribute `skipGlobalTypo`) and the global typography is left off. Roobely Pro sets this when it converts those blocks.
+
+= 1.0.21 =
+
+Fixed: Contact Form and Form no longer print the recipient address, email headers, subject, body or reCAPTCHA secret in the page HTML. The form still submits; those settings are read on the server from the saved block. The message text and the reCAPTCHA site key stay in the form.
+Fixed: Opening a post in the editor no longer marks it as unsaved. Loading the global typography preset was writing a hidden value into the post. Changing the global settings still enables Update, and saving the post still stores them.
+Fixed: Opening a post that has a Divider block no longer marks it as unsaved. The divider height value is filled in without counting as an edit.
+
+= 1.0.20 =
+
+Fixed: Google Fonts did not load when the setting was turned on. The font address used the current Google stylesheet with the previous query format, so Google rejected it and the page kept the theme font. The address now lists each family with the weights and italics that are actually used.
+Fixed: Global typography presets (font, size, line height and weight) were not included in the CSS Roobely builds on the server. Pages converted from Qubely, and pages that use those presets, now get the same typography on the front end and in the editor. If Roobely's own global settings have not been saved yet, the previous Qubely settings are used.
+Fixed: Contact Form field widths did not apply on pages converted from Qubely. The widths are now read from the block settings, so each field keeps its width on desktop, tablet and phone.
+Fixed: Wide-aligned blocks no longer get a negative 80px side margin, which pushed converted rows past the edge of the screen on phones.
+Fixed: Pages converted from Qubely keep their fonts and sizes after they are saved in the editor. The global typography values are printed on every page and no longer depend on the old Qubely CSS.
+
+= 1.0.19 =
+
+Fixed: WordPress 7.2 showed InnerBlocks template warnings in the editor console for the Row, Tabs, Accordion and Button Group blocks. These blocks now set up their default content in the way WordPress 7.2 expects. Older WordPress versions work as before, and existing pages are not changed.
+
+= 1.0.18 =
+
+Tested with WordPress 7.2.
+Fixed: Text block no longer shows as invalid after reload when an anchor (ID) was added to it, for example by the Table of Contents block. The anchor is now kept when the page is saved and reopened.
+Fixed: Image Comparison blocks could make the page scroll sideways on phones while the editor placeholder was showing. The placeholder now fills its half instead of using a fixed width.
+Fixed: the Tab block no longer triggers a WordPress 7.2 deprecation notice in the editor console. Tabs work the same.
+
 = 1.0.17 =
 
 Fixed: Contact Form front-end script was shipped empty, so forms could not submit. Since 1.0.12 the release build could write an empty contactform.min.js, so the form did not validate or send and instead reloaded the page with the fields in the address bar. The build now always minifies from the source file and fails if any shipped script is empty or far smaller than its source.
@@ -363,7 +404,7 @@ Security: Improved CSS and JSON sanitization
 Security: Better escaping in Post Grid block
 Documentation: Full external services and source code disclosure
 Maintenance: Updated Font Awesome to 7.2.0
-Compatibility: Tested up to WordPress 7.0
+Compatibility: Tested up to WordPress 7.2
 
 = 1.0.0 =
 
